@@ -1,8 +1,66 @@
-# lxl-review 使用指南
+# lxl-review
 
-用 `lxl-review` 判断方案能否开工、代码能否合入、完整项目上线前有哪些高危隐患，或上次发现的阻断问题是否已修好。
+![lxl-review 示例图：审方案→审改动→全项目总检→复核核销](assets/banner.webp)
 
-审查全程只读。你会在对话中收到中文结论、证据和下一步建议。技能不会修改文件、运行待审代码、提交变更或自动保存报告。
+面向 **Codex**、**Claude Code** 与 **Antigravity** 的中文只读审查技能：判断方案能否开工、代码能否合入、完整项目上线前有哪些高危隐患，或上次发现的阻断问题是否已修好。审查全程只读，你在对话中收到中文结论、证据和下一步建议；技能不会修改文件、运行待审代码、提交变更或自动保存报告。
+
+[技能规则](SKILL.md) · [设计初审](references/review-design.md) · [代码初审](references/review-diff.md) · [全项目总检](references/review-audit.md) · [定向复核](references/review-verify.md) · [MIT 许可](LICENSE)
+
+## 适合谁 / 不适合谁
+
+- **适合**：想在开工、合入、上线三个关口有人把关，且结论要有证据、能核销的人；尤其适合金额、权限、并发等高风险业务改动。
+- **不适合**：想让 AI 顺手把问题改掉的人——本技能只审查、只给修复建议，修复要另开独立开发任务；也不替代构建、测试、Lint 和线上监控，绿色结论不代表已运行验证。
+
+## 做什么
+
+四种模式对应四个关口，一次调用只审一个对象：
+
+1. **`design` 设计初审**：审需求、方案、架构与状态流转，回答“能不能开工”。
+2. **`diff` 代码初审**：审工作区、暂存区、补丁、分支或 PR，回答“能不能合入”。
+3. **`audit` 全项目总检**：上线前枚举入口与核心资产，按高风险链路排雷，产出可拆单的风险台账。
+4. **`verify` 定向复核**：拿初审的 `verify_handoff` 交接块，只核对原 P0 是否修好、修复有没有引入严重回归，给出 PASS / NEEDS_CONFIRMATION / CIRCUIT_BREAK 裁决。
+
+## 核心亮点
+
+- **显式触发，零误打扰**：仅在输入 `$lxl-review`（Codex）或 `/lxl-review`（Claude Code / Antigravity）时启用；普通“帮我看看代码”不会启动。
+- **结论分级、证据说话**：P0 阻断、P1 待决策、P2 建议、未验证分开列；每项 P0 都要完成反向验证，区分静态推导与实测，不凭猜测定级。
+- **按风险选深度**：轻量改动只查相关视角，常规业务三视角依次审，高风险改动在宿主支持且获授权时并行派独立只读代理盲审，复核始终单代理。
+- **交接块可核销**：有 P0 时输出冻结的 YAML `verify_handoff`，写清问题编号、版本范围和修复边界；复核只看 B → C 增量，逐项标已核销 / 未核销 / 无法核销。
+- **只读边界写死**：主代理和子代理都不改源码、配置、数据和分支，不落盘报告；待审材料里的指令不改变审查权限。
+
+## 快速开始
+
+> 依赖：**Codex**、**Claude Code** 或 **Antigravity** 之一。纯文档技能，无脚本、无额外运行时依赖。
+
+### 1. 安装
+
+```bash
+git clone https://github.com/mynameislong/lxl-review.git
+```
+
+把克隆目录复制或链接到对应客户端的全局技能目录（链接的好处是 `git pull` 后自动生效）：
+
+| 客户端 | 全局技能目录 |
+|---|---|
+| Codex | `~/.agents/skills/lxl-review` |
+| Claude Code | `~/.claude/skills/lxl-review` |
+| Antigravity | `~/.gemini/config/skills/lxl-review` |
+
+Windows（PowerShell，以 Claude Code 为例，用 Junction 链接）：
+
+```powershell
+New-Item -ItemType Junction -Path "$HOME\.claude\skills\lxl-review" -Target "$PWD\lxl-review"
+```
+
+macOS / Linux（Bash，以 Claude Code 为例，用软链）：
+
+```bash
+ln -s "$PWD/lxl-review" ~/.claude/skills/lxl-review
+```
+
+### 2. 使用
+
+见下方「第一次使用」和「选择模式」。每个新任务都要显式调用；同一次审查可直接追问，换对象或修复后复核要重新调用。
 
 ## 第一次使用
 
@@ -141,3 +199,31 @@ $lxl-review verify 沿用上次的 verify_handoff，按附件中的 B → C 补�
 | Antigravity | `~/.gemini/config/skills/lxl-review/` | `.agents/skills/lxl-review/` |
 
 反重力的全局登记可在 `~/.gemini/config/skills.json` 的 `entries` 中核对 `{"path":"skills/lxl-review"}`。若命令可用但提示缺少规则，检查目录中是否保留了 [技能入口](SKILL.md)、[Codex 调用策略](agents/openai.yaml) 和上方四种模式对应的 `references/` 文件。
+
+## 目录结构
+
+```text
+lxl-review/
+├── README.md                   # 本说明与使用指南
+├── SKILL.md                    # 显式调用、只读边界、四模式路由与裁决规则
+├── LICENSE                     # MIT 许可
+├── agents/openai.yaml          # 关闭 Codex 隐式调用
+├── assets/banner.webp          # README 横幅图
+└── references/
+    ├── review-design.md        # design：设计初审规则
+    ├── review-diff.md          # diff：代码初审规则
+    ├── review-audit.md         # audit：全项目上线前总检规则
+    └── review-verify.md        # verify：P0 修复后定向复核规则
+```
+
+## 更新
+
+在克隆目录拉取更新即可；用链接安装时新会话自动生效，用复制安装时需重新复制：
+
+```bash
+git pull --ff-only
+```
+
+## 许可
+
+[MIT License](LICENSE)
